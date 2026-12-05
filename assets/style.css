@@ -73,3 +73,14 @@ tr:last-child td{border-bottom:0}
 .footer span:first-child{font-weight:850;letter-spacing:.08em}
 [hidden]{display:none!important}
 @media(max-width:660px){.wrap{width:calc(100% - 28px)}.top-inner{flex-wrap:wrap;padding-block:10px;gap:8px}nav{width:100%;justify-content:space-between}nav a{padding:6px 8px}.hero{border-radius:19px}.hero-home{min-height:300px}.hero-art{opacity:.32;width:65%;right:-22%}.quick{grid-template-columns:1fr;gap:8px}.metrics{gap:6px}.metric{padding:10px}.metric strong{font-size:1.25rem}.metric .meta{font-size:.75rem}.panel{padding:12px}.resource{align-items:flex-start}.footer{flex-wrap:wrap}}
+
+.schedule-section + .schedule-section{margin-top:28px}
+.schedule-section h2{margin-bottom:10px}
+.schedule-card summary strong{margin-inline:0 8px}
+.schedule-body{padding:0 0 16px;overflow-wrap:anywhere}
+.schedule-body h3{font-size:.98rem;margin:12px 0 4px}
+.schedule-body ul,.schedule-body ol{margin:0;padding-inline-start:22px}
+.schedule-links a{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:380px){.top nav{flex-wrap:wrap;justify-content:flex-start}}
+
+.schedule-record{white-space:pre-wrap}
