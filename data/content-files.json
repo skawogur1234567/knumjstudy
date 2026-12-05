@@ -2,9 +2,10 @@
 ---
 [
 {%- assign separator = "" -%}
+{%- assign folders = "notices,attendance,plans,records" | split: "," -%}
 {%- for file in site.static_files -%}
-  {%- assign folder = file.path | slice: 0, 9 -%}
-  {%- if folder == "/records/" -%}
+  {%- assign folder = file.path | split: "/" | slice: 1 | first -%}
+  {%- if folders contains folder or file.path == "/home.txt" -%}
     {{- separator -}}
     {{- file.path | remove_first: "/" | jsonify -}}
     {%- assign separator = "," -%}

@@ -84,3 +84,5 @@ tr:last-child td{border-bottom:0}
 @media(max-width:380px){.top nav{flex-wrap:wrap;justify-content:flex-start}}
 
 .schedule-record{white-space:pre-wrap}
+.resource-subgroup{margin-bottom:14px}
+.resource-subgroup h3{font-size:1rem;margin:0}

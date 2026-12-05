@@ -27,6 +27,88 @@ async function load(name) {
   return response.json();
 }
 
+async function contentFiles() {
+  try {
+    return await load("content-files");
+  } catch {
+    // Live Preview serves the index template without a Jekyll build.
+    return [];
+  }
+}
+
+async function readContent(file) {
+  const href = "./" + file.split("/").map(encodeURIComponent).join("/");
+  const response = await fetch(href, { cache: "no-cache" });
+  if (!response.ok) throw new Error(`File request failed: ${response.status}`);
+  return (await response.text()).trim();
+}
+
+function validDay(day) {
+  const value = new Date(day + "T00:00:00Z");
+  return !Number.isNaN(value.getTime()) && value.toISOString().slice(0, 10) === day;
+}
+
+async function loadNotices() {
+  const [existing, paths] = await Promise.all([load("notices"), contentFiles()]);
+  if (page === "index" && paths.includes("home.txt")) {
+    const [heading, ...intro] = (await readContent("home.txt")).split(/\r?\n/);
+    if (heading) document.querySelector(".hero-home h1").textContent = heading;
+    if (intro.join("\n").trim()) document.querySelector(".hero-home h1 + p").textContent = intro.join("\n").trim();
+  }
+
+  const files = paths.filter(file => /^notices\/\d{4}-\d{2}-\d{2}(?:[-_][^/]+)?\.txt$/i.test(file));
+  const notices = await Promise.all(files.map(async file => {
+    const day = file.slice(8, 18);
+    if (!validDay(day)) return null;
+    const [title, ...body] = (await readContent(file)).split(/\r?\n/);
+    return title ? { id: file, date: day, title, body: body.join("\n").trim() } : null;
+  }));
+  return [...notices.filter(Boolean), ...existing];
+}
+
+async function loadAttendance() {
+  const [existing, paths] = await Promise.all([load("attendance"), contentFiles()]);
+  const statuses = new Map([["출석", "present"], ["결석", "absent"], ["공결", "excused"]]);
+  const files = paths.filter(file => /^attendance\/\d{4}-\d{2}-\d{2}\.txt$/i.test(file));
+  const loaded = await Promise.all(files.map(async file => {
+    const day = file.slice(11, 21);
+    if (!validDay(day)) return null;
+    const [title, ...lines] = (await readContent(file)).split(/\r?\n/);
+    const entries = new Map();
+    for (const line of lines) {
+      const [name, status, ...reason] = line.split("|").map(value => value.trim());
+      if (name && statuses.has(status)) entries.set(name, { status: statuses.get(status), reason: reason.join(" | ") });
+    }
+    return entries.size ? { date: day, title: title.trim() || "스터디", entries } : null;
+  }));
+  const imported = loaded.filter(Boolean);
+  if (!imported.length) return existing;
+
+  // New real records replace the original example, while actual history stays available.
+  const members = existing.demo ? [] : [...existing.members];
+  const sessions = existing.demo ? [] : [...existing.sessions];
+  const ids = new Map(members.map(member => [member.name, member.id]));
+  const usedIds = new Set(members.map(member => member.id));
+  for (const session of imported) {
+    const records = Object.create(null);
+    for (const [name, record] of session.entries) {
+      if (!ids.has(name)) {
+        let id = "file:" + name;
+        while (usedIds.has(id)) id += ":";
+        usedIds.add(id);
+        ids.set(name, id);
+        members.push({ id, name });
+      }
+      records[ids.get(name)] = record;
+    }
+    const oldIndex = sessions.findIndex(item => item.date === session.date);
+    const entry = { date: session.date, title: session.title, records };
+    if (oldIndex < 0) sessions.push(entry);
+    else sessions[oldIndex] = entry;
+  }
+  return { demo: false, members, sessions };
+}
+
 function renderNotices(notices) {
   const ordered = [...notices].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.date.localeCompare(a.date));
   const items = page === "index" ? ordered.slice(0, 3) : ordered;
@@ -159,6 +241,35 @@ async function loadResources() {
   });
 }
 
+function resourceGroup(file) {
+  const [name, ...folders] = file.split("/").reverse();
+  const prefix = /^(\d{6})(?=$|[_. \-]|PT|토론)/i.exec(name)?.[1];
+  if (!prefix || !validDay(`20${prefix.slice(0, 2)}-${prefix.slice(2, 4)}-${prefix.slice(4)}`)) return null;
+  const suffix = name.slice(6);
+  const sections = folders.map(folder => folder.toLowerCase());
+  const type = sections.includes("pt") || /(?:^|[_ .-])PT(?=$|[_ .-])/i.test(suffix)
+    ? "PT 자료"
+    : sections.includes("discussion") || suffix.includes("토론") ? "토론 자료" : "기타 자료";
+  return { prefix, type };
+}
+
+function resourceRow(item) {
+  const row = element("article", undefined, "resource");
+  const copy = element("div");
+  const meta = [item.category, item.date ? date(item.date) : ""].filter(Boolean).join(" · ");
+  copy.append(element("p", meta, "meta"), element("strong", item.title));
+  if (item.description) copy.append(element("p", item.description, "helper"));
+  row.append(copy);
+  const path = resourcePath(item.file);
+  if (path) {
+    const download = link("다운로드 ↓", path, "button");
+    download.download = "";
+    download.setAttribute("aria-label", `${item.title} 다운로드`);
+    row.append(download);
+  }
+  return row;
+}
+
 function renderResources(items) {
   const ordered = [...items].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.title.localeCompare(b.title, "ko"));
   if (!ordered.length) {
@@ -169,77 +280,88 @@ function renderResources(items) {
   const label = element("label", "자료 검색");
   const search = element("input");
   search.type = "search";
-  search.placeholder = "제목, 설명 또는 분류";
+  search.placeholder = "날짜, 제목, PT, 토론";
   label.append(search);
   controls.append(label);
   const stack = element("div", undefined, "stack");
   stack.setAttribute("aria-live", "polite");
+
   function showResources() {
     const query = search.value.trim().toLocaleLowerCase("ko-KR");
-    const visible = ordered.filter(item => [item.title, item.description, item.category].join(" ").toLocaleLowerCase("ko-KR").includes(query));
-    stack.replaceChildren();
-    if (!visible.length) stack.append(element("p", "검색 조건에 맞는 자료가 없습니다.", "empty"));
-    for (const item of visible) {
-      const row = element("article", undefined, "resource");
-      const copy = element("div");
-      copy.append(element("p", (item.date ? `${item.category} · ${date(item.date)}` : item.category), "meta"), element("strong", item.title),
-        element("p", item.description, "helper"));
-      row.append(copy);
-      const path = resourcePath(item.file);
-      if (path) {
-        const download = link("다운로드 ↓", path, "button");
-        download.download = "";
-        download.setAttribute("aria-label", `${item.title} 다운로드`);
-        row.append(download);
+    const groups = new Map();
+    const loose = [];
+    for (const item of ordered) {
+      const group = resourceGroup(item.file);
+      const terms = [item.title, item.description, item.category, item.file, group?.type].join(" ");
+      if (!terms.toLocaleLowerCase("ko-KR").includes(query)) continue;
+      if (!group) {
+        loose.push(item);
+        continue;
       }
-      stack.append(row);
+      if (!groups.has(group.prefix)) groups.set(group.prefix, []);
+      groups.get(group.prefix).push({ item, type: group.type });
     }
+
+    stack.replaceChildren();
+    for (const prefix of [...groups.keys()].sort().reverse()) {
+      const entries = groups.get(prefix);
+      const details = element("details", undefined, "resource-group");
+      details.open = Boolean(query);
+      const summary = element("summary");
+      summary.append(element("strong", prefix), element("span", `자료 ${entries.length}개`, "meta"));
+      details.append(summary);
+      for (const type of ["PT 자료", "토론 자료", "기타 자료"]) {
+        const matches = entries.filter(entry => entry.type === type);
+        if (!matches.length) continue;
+        const section = element("section", undefined, "stack resource-subgroup");
+        section.append(element("h3", type));
+        for (const { item } of matches) section.append(resourceRow(item));
+        details.append(section);
+      }
+      stack.append(details);
+    }
+    for (const item of loose) stack.append(resourceRow(item));
+    if (!groups.size && !loose.length) stack.append(element("p", "검색 조건에 맞는 자료가 없습니다.", "empty"));
   }
+
   search.addEventListener("input", showResources);
   showResources();
   root.append(controls, stack);
 }
 
 async function loadSchedule() {
-  const sessions = await load("schedule");
-  let paths;
-  try {
-    paths = await load("schedule-records");
-  } catch {
-    // Plain local previews do not process the Jekyll index.
-    return sessions;
-  }
-
-  const records = new Map();
+  const [sessions, paths] = await Promise.all([load("schedule"), contentFiles()]);
+  const additions = new Map();
   for (const path of paths) {
-    const match = /^records\/(\d{4}-\d{2}-\d{2})\.(txt|md)$/i.exec(path);
-    if (!match) continue;
-    const day = match[1];
-    const calendarDate = new Date(day + "T00:00:00Z");
-    if (Number.isNaN(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== day) continue;
-    if (!records.has(day) || match[2].toLowerCase() === "txt") records.set(day, path);
+    const match = /^(plans|records)\/(\d{4}-\d{2}-\d{2})\.(txt|md)$/i.exec(path);
+    if (!match || !validDay(match[2])) continue;
+    const [, folder, day, extension] = match;
+    const key = folder.toLowerCase() === "plans" ? "planFile" : "recordFile";
+    if (!additions.has(day)) additions.set(day, {});
+    const files = additions.get(day);
+    if (!files[key] || extension.toLowerCase() === "txt") files[key] = path;
   }
 
   const merged = sessions.map(session => {
-    const recordFile = records.get(session.date);
-    if (!recordFile) return session;
-    records.delete(session.date);
-    return { ...session, recordFile };
+    const files = additions.get(session.date);
+    if (!files) return session;
+    additions.delete(session.date);
+    return { ...session, ...files };
   });
-  for (const [date, recordFile] of records) merged.push({ date, title: "스터디 기록", recordFile });
+  for (const [date, files] of additions) {
+    merged.push({ date, title: files.planFile ? "스터디 일정" : "스터디 기록", ...files });
+  }
   return merged;
 }
 
-function appendRecordFile(card, content, file) {
+function appendRecordFile(card, content, file, heading) {
   const body = element("p", "기록을 불러오는 중입니다.", "schedule-record");
-  content.append(element("h3", "스터디 기록"), body);
+  content.append(element("h3", heading), body);
   async function showRecord() {
     if (!card.open) return;
     card.removeEventListener("toggle", showRecord);
     try {
-      const response = await fetch("./" + file, { cache: "no-cache" });
-      if (!response.ok) throw new Error(`Record request failed: ${response.status}`);
-      let text = (await response.text()).trim();
+      let text = await readContent(file);
       if (/\.md$/i.test(file)) {
         text = text.replace(/^#{1,6}[ \t]+/gm, "").replace(/^(?:-|\*)[ \t]+/gm, "• ");
       }
@@ -249,7 +371,8 @@ function appendRecordFile(card, content, file) {
       body.textContent = "기록을 불러오지 못했습니다.";
     }
   }
-  card.addEventListener("toggle", showRecord);
+  if (card.open) showRecord();
+  else card.addEventListener("toggle", showRecord);
 }
 
 function appendScheduleList(container, heading, items, ordered = false) {
@@ -276,7 +399,8 @@ function scheduleCard(session, past, next) {
   appendScheduleList(content, "토론 주제", session.topics);
   appendScheduleList(content, "준비할 것", session.preparation);
   if (past) appendScheduleList(content, "진행 내용", session.recap);
-  if (session.recordFile) appendRecordFile(card, content, session.recordFile);
+  if (session.planFile) appendRecordFile(card, content, session.planFile, "모임 안내");
+  if (session.recordFile) appendRecordFile(card, content, session.recordFile, "스터디 기록");
 
   const materials = element("ul", undefined, "schedule-links");
   for (const item of session.resources ?? []) {
@@ -321,16 +445,16 @@ function renderSchedule(sessions) {
 }
 
 const source = {
-  index: ["notices", renderNotices],
-  notices: ["notices", renderNotices],
-  attendance: ["attendance", renderAttendance],
+  index: [loadNotices, renderNotices],
+  notices: [loadNotices, renderNotices],
+  attendance: [loadAttendance, renderAttendance],
   schedule: [loadSchedule, renderSchedule],
   resources: [loadResources, renderResources]
 };
 
 try {
-  const [dataset, render] = source[page];
-  const data = await (typeof dataset === "function" ? dataset() : load(dataset));
+  const [loadPage, render] = source[page];
+  const data = await loadPage();
   root.replaceChildren();
   render(data);
 } catch (error) {
