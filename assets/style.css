@@ -81,7 +81,7 @@ tr:last-child td{border-bottom:0}
 .schedule-body h3{font-size:.98rem;margin:12px 0 4px}
 .schedule-body ul,.schedule-body ol{margin:0;padding-inline-start:22px}
 .schedule-links a{text-decoration:underline;text-underline-offset:3px}
-@media(max-width:380px){.top nav{flex-wrap:wrap;justify-content:flex-start}}
+@media(max-width:460px){.top nav{flex-wrap:wrap;justify-content:flex-start}}
 
 .schedule-record{white-space:pre-wrap}
 .resource-subgroup{margin-bottom:14px}

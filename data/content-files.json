@@ -2,7 +2,7 @@
 ---
 [
 {%- assign separator = "" -%}
-{%- assign folders = "notices,attendance,plans,records" | split: "," -%}
+{%- assign folders = "notices,attendance,plans,records,briefings" | split: "," -%}
 {%- for file in site.static_files -%}
   {%- assign folder = file.path | split: "/" | slice: 1 | first -%}
   {%- if folders contains folder or file.path == "/home.txt" -%}

@@ -213,10 +213,10 @@ function renderAttendance({ demo, members, sessions }) {
   root.append(metrics, cumulative, history);
 }
 
-function resourcePath(path) {
+function resourcePath(path, folder = "files") {
   const segments = path.split("/");
-  if (segments.shift() !== "files" || !segments.length || segments.some(part => !part || part === "." || part === ".." || part.includes("\\"))) return null;
-  return "./files/" + segments.map(encodeURIComponent).join("/");
+  if (segments.shift() !== folder || !segments.length || segments.some(part => !part || part === "." || part === ".." || part.includes("\\"))) return null;
+  return `./${folder}/` + segments.map(encodeURIComponent).join("/");
 }
 
 async function loadResources() {
@@ -241,6 +241,29 @@ async function loadResources() {
   });
 }
 
+async function loadBriefings() {
+  const paths = await contentFiles();
+  return paths.filter(file => file.startsWith("briefings/")).flatMap(file => {
+    const name = file.split("/").at(-1);
+    const dot = name.lastIndexOf(".");
+    if (dot <= 0 || /^readme\.md$/i.test(name)) return [];
+
+    const stem = name.slice(0, dot);
+    const prefix = /^(\d{4}-\d{2}-\d{2}|\d{6})[ _-]+(.+)$/.exec(stem);
+    const stamp = prefix?.[1];
+    const day = stamp?.length === 6
+      ? `20${stamp.slice(0, 2)}-${stamp.slice(2, 4)}-${stamp.slice(4)}`
+      : stamp;
+    const dated = day && validDay(day);
+    return [{
+      file,
+      title: dated ? prefix[2] : stem,
+      category: name.slice(dot + 1).toUpperCase(),
+      date: dated ? day : undefined
+    }];
+  });
+}
+
 function resourceGroup(file) {
   const [name, ...folders] = file.split("/").reverse();
   const prefix = /^(\d{6})(?=$|[_. \-]|PT|토론)/i.exec(name)?.[1];
@@ -253,14 +276,14 @@ function resourceGroup(file) {
   return { prefix, type };
 }
 
-function resourceRow(item) {
+function resourceRow(item, folder) {
   const row = element("article", undefined, "resource");
   const copy = element("div");
   const meta = [item.category, item.date ? date(item.date) : ""].filter(Boolean).join(" · ");
   copy.append(element("p", meta, "meta"), element("strong", item.title));
   if (item.description) copy.append(element("p", item.description, "helper"));
   row.append(copy);
-  const path = resourcePath(item.file);
+  const path = resourcePath(item.file, folder);
   if (path) {
     const download = link("다운로드 ↓", path, "button");
     download.download = "";
@@ -271,16 +294,17 @@ function resourceRow(item) {
 }
 
 function renderResources(items) {
+  const briefings = page === "briefings";
   const ordered = [...items].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.title.localeCompare(b.title, "ko"));
   if (!ordered.length) {
-    root.append(element("p", "등록된 자료가 없습니다.", "empty"));
+    root.append(element("p", briefings ? "등록된 보도자료가 없습니다." : "등록된 자료가 없습니다.", "empty"));
     return;
   }
   const controls = element("div", undefined, "controls");
   const label = element("label", "자료 검색");
   const search = element("input");
   search.type = "search";
-  search.placeholder = "날짜, 제목, PT, 토론";
+  search.placeholder = briefings ? "날짜, 제목, 파일 형식" : "날짜, 제목, PT, 토론";
   label.append(search);
   controls.append(label);
   const stack = element("div", undefined, "stack");
@@ -291,7 +315,7 @@ function renderResources(items) {
     const groups = new Map();
     const loose = [];
     for (const item of ordered) {
-      const group = resourceGroup(item.file);
+      const group = briefings ? null : resourceGroup(item.file);
       const terms = [item.title, item.description, item.category, item.file, group?.type].join(" ");
       if (!terms.toLocaleLowerCase("ko-KR").includes(query)) continue;
       if (!group) {
@@ -320,7 +344,7 @@ function renderResources(items) {
       }
       stack.append(details);
     }
-    for (const item of loose) stack.append(resourceRow(item));
+    for (const item of loose) stack.append(resourceRow(item, briefings ? "briefings" : "files"));
     if (!groups.size && !loose.length) stack.append(element("p", "검색 조건에 맞는 자료가 없습니다.", "empty"));
   }
 
@@ -449,7 +473,8 @@ const source = {
   notices: [loadNotices, renderNotices],
   attendance: [loadAttendance, renderAttendance],
   schedule: [loadSchedule, renderSchedule],
-  resources: [loadResources, renderResources]
+  resources: [loadResources, renderResources],
+  briefings: [loadBriefings, renderResources]
 };
 
 try {
