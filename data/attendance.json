@@ -1,0 +1,51 @@
+{
+  "demo": true,
+  "members": [
+    {
+      "id": "a",
+      "name": "예시 멤버 A"
+    },
+    {
+      "id": "b",
+      "name": "예시 멤버 B"
+    },
+    {
+      "id": "c",
+      "name": "예시 멤버 C"
+    }
+  ],
+  "sessions": [
+    {
+      "date": "2026-12-01",
+      "title": "예시 1회차",
+      "records": {
+        "a": {
+          "status": "present"
+        },
+        "b": {
+          "status": "present"
+        },
+        "c": {
+          "status": "excused",
+          "reason": "사전 승인"
+        }
+      }
+    },
+    {
+      "date": "2026-12-03",
+      "title": "예시 2회차",
+      "records": {
+        "a": {
+          "status": "present"
+        },
+        "b": {
+          "status": "absent",
+          "reason": "일정 충돌"
+        },
+        "c": {
+          "status": "present"
+        }
+      }
+    }
+  ]
+}
