@@ -137,8 +137,30 @@ function resourcePath(path) {
   return "./files/" + segments.map(encodeURIComponent).join("/");
 }
 
+async function loadResources() {
+  const metadata = await load("resources");
+  let paths;
+  try {
+    paths = await load("resource-files");
+  } catch {
+    // A plain local preview serves the unprocessed Jekyll template.
+    return metadata;
+  }
+
+  const byPath = new Map(metadata.map(item => [item.file, item]));
+  return paths.map(file => {
+    const name = file.split("/").at(-1);
+    const dot = name.lastIndexOf(".");
+    return byPath.get(file) ?? {
+      file,
+      title: dot > 0 ? name.slice(0, dot) : name,
+      category: dot > 0 ? name.slice(dot + 1).toUpperCase() : "파일"
+    };
+  });
+}
+
 function renderResources(items) {
-  const ordered = [...items].sort((a, b) => b.date.localeCompare(a.date));
+  const ordered = [...items].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.title.localeCompare(b.title, "ko"));
   if (!ordered.length) {
     root.append(element("p", "등록된 자료가 없습니다.", "empty"));
     return;
@@ -160,7 +182,7 @@ function renderResources(items) {
     for (const item of visible) {
       const row = element("article", undefined, "resource");
       const copy = element("div");
-      copy.append(element("p", `${item.category} · ${date(item.date)}`, "meta"), element("strong", item.title),
+      copy.append(element("p", (item.date ? `${item.category} · ${date(item.date)}` : item.category), "meta"), element("strong", item.title),
         element("p", item.description, "helper"));
       row.append(copy);
       const path = resourcePath(item.file);
@@ -187,7 +209,7 @@ const source = {
 
 try {
   const [dataset, render] = source[page];
-  const data = await load(dataset);
+  const data = await (page === "resources" ? loadResources() : load(dataset));
   root.replaceChildren();
   render(data);
 } catch (error) {

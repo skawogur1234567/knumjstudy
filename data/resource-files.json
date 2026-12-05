@@ -1,0 +1,13 @@
+---
+---
+[
+{%- assign separator = "" -%}
+{%- for file in site.static_files -%}
+  {%- assign prefix = file.path | slice: 0, 7 -%}
+  {%- if prefix == "/files/" -%}
+    {{- separator -}}
+    {{- file.path | remove_first: "/" | jsonify -}}
+    {%- assign separator = "," -%}
+  {%- endif -%}
+{%- endfor -%}
+]
