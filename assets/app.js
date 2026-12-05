@@ -56,14 +56,21 @@ async function loadNotices() {
     if (intro.join("\n").trim()) document.querySelector(".hero-home h1 + p").textContent = intro.join("\n").trim();
   }
 
-  const files = paths.filter(file => /^notices\/\d{4}-\d{2}-\d{2}(?:[-_][^/]+)?\.txt$/i.test(file));
-  const notices = await Promise.all(files.map(async file => {
-    const day = file.slice(8, 18);
-    if (!validDay(day)) return null;
-    const [title, ...body] = (await readContent(file)).split(/\r?\n/);
-    return title ? { id: file, date: day, title, body: body.join("\n").trim() } : null;
+  const files = paths.filter(file => /^notices\/[^/]+\.txt$/i.test(file));
+  const notices = await Promise.allSettled(files.map(async file => {
+    const name = file.slice("notices/".length, -4);
+    const prefix = /^(\d{4}-\d{2}-\d{2})(?:[-_].+)?$/.exec(name);
+    const text = await readContent(file);
+    if (!prefix || !validDay(prefix[1])) return { id: file, title: name, body: text };
+
+    const [heading, ...body] = text.split(/\r?\n/);
+    return { id: file, date: prefix[1], title: heading || name, body: body.join("\n").trim() };
   }));
-  return [...notices.filter(Boolean), ...existing];
+  return [...notices.flatMap(result => {
+    if (result.status === "fulfilled") return [result.value];
+    console.warn(result.reason);
+    return [];
+  }), ...existing];
 }
 
 async function loadAttendance() {
@@ -110,7 +117,7 @@ async function loadAttendance() {
 }
 
 function renderNotices(notices) {
-  const ordered = [...notices].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.date.localeCompare(a.date));
+  const ordered = [...notices].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (b.date ?? "").localeCompare(a.date ?? "") || a.title.localeCompare(b.title, "ko"));
   const items = page === "index" ? ordered.slice(0, 3) : ordered;
   if (!items.length) {
     root.append(element("p", "등록된 공지가 없습니다.", "empty"));
@@ -121,11 +128,14 @@ function renderNotices(notices) {
   for (const item of items) {
     const entry = element("details");
     entry.id = item.id;
-    const summary = element("summary");
+    const summary = element("summary", undefined, "notice-summary");
     if (item.pinned) summary.append(element("span", "중요", "pill"));
-    const time = element("time", date(item.date), "meta");
-    time.dateTime = item.date;
-    summary.append(element("strong", item.title), " ", time);
+    summary.append(element("strong", item.title));
+    if (item.date) {
+      const time = element("time", date(item.date), "meta");
+      time.dateTime = item.date;
+      summary.append(time);
+    }
     entry.append(summary, element("p", item.body, "detail"));
     stack.append(entry);
   }
